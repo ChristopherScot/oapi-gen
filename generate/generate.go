@@ -346,6 +346,8 @@ func thirdPartyOgenConfig() string {
 # without a TracerProvider.
 generator:
   features:
+    enable:
+      - 'client/request/validation'
     disable:
       - 'ogen/otel'
   # A third party's spec will contain constructs ogen cannot express,

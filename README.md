@@ -184,6 +184,35 @@ Beside the generated operations:
 Both languages implement the same rules, and the generator's own tests
 render a client and run its suite to keep them honest.
 
+### Request validation
+
+Go clients validate request bodies against the spec before calling the
+HTTP transport. Invalid bodies return ogen's validation error without
+consuming a retry or a circuit-breaker probe. This uses ogen's native
+`client/request/validation` feature; query, path and header parameters
+are not covered by that switch.
+
+`generate self` enables it on regeneration. New third-party clients get
+it in their initial `ogen.yml`; existing configurations remain yours to
+edit. To enable it there, add the feature to `generator.features.enable`:
+
+```yaml
+generator:
+  features:
+    enable:
+      - 'client/request/validation'
+```
+
+Keep any other settings in that file. Remove the feature from `enable`
+to return to ogen's default of no client body validation.
+
+TypeScript request validation remains disabled. Hey API 0.99.0 can
+validate bodies and parameters through Zod, but its Fetch client passes
+a `Headers` instance to a validator expecting an object: a valid required
+header is rejected as missing. Setting `zod.requests.headers: false`
+does not suppress that check when SDK request validation is enabled.
+There is no custom validator in the retry or circuit-breaker layer.
+
 ### Paged operations
 
 An operation that pages gets an iterator — `ListThingsIter` in Go,

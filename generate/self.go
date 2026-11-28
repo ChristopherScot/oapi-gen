@@ -213,6 +213,8 @@ const selfOgenConfig = `# Generator settings for a spec this service owns.
 # Composed by oapi-gen; see runOgenForSelf for why.
 generator:
   features:
+    enable:
+      - 'client/request/validation'
     disable:
       - 'ogen/otel'
 `
