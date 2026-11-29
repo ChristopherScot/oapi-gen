@@ -3,6 +3,7 @@ package generate
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -571,10 +572,30 @@ func TestACursorDeclaredOnThePathItemIsInherited(t *testing.T) {
 	}
 }
 
-// An operation's own declaration of the same name and location
-// overrides the path item's. Here the operation's says required, so it
-// is refused - reading the path item's optional one would page a client
-// that cannot compile.
+// An operation's own declaration of a name and location replaces the
+// path item's: the merged list holds it once, and it is the operation's.
+// Checked on the list itself, because cursor() takes the first match
+// and the operation's come first - an end-to-end check would pass with
+// the replacement missing.
+func TestAnOperationsOwnParameterReplacesThePathItems(t *testing.T) {
+	item := pathItem{
+		Parameters: []specParam{{Name: "after", In: "query"}, {Name: "team", In: "query"}},
+		Get:        &specOperation{Parameters: []specParam{{Name: "after", In: "query", Required: true}}},
+	}
+	ops := item.operations()
+	if len(ops) != 1 {
+		t.Fatalf("operations() = %d operations, want 1", len(ops))
+	}
+	got := ops[0].op.Parameters
+	want := []specParam{{Name: "after", In: "query", Required: true}, {Name: "team", In: "query"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("operations()[0] parameters = %+v, want %+v", got, want)
+	}
+}
+
+// Through the reader: the operation's required after is the cursor it
+// sees, so the operation is refused - reading the path item's optional
+// one would page a client that cannot compile.
 func TestAnOperationsOwnParameterOverridesThePathItems(t *testing.T) {
 	_, err := pagedOperations(spec(t, variant(t, pathLevelAfter(t),
 		"      x-oapi-gen-pagination: {}\n",

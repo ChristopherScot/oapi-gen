@@ -2,6 +2,7 @@ package generate
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -40,6 +41,10 @@ const extensionKey = "x-oapi-gen-pagination"
 // the old name work forever.
 const retiredExtensionKey = "x-oapi-clientgen-pagination"
 
+// specParam is a parameter as declared inline. One given as a $ref has
+// no name or location here, so a cursor declared through one reads as
+// undeclared - refused loudly rather than missed, and left until a spec
+// needs it.
 type specParam struct {
 	Name     string `yaml:"name"`
 	In       string `yaml:"in"`
@@ -70,8 +75,13 @@ type specOperation struct {
 
 // pathItem is an OpenAPI path item, read for what bears on paging: its
 // operations, the parameters they inherit, and a $ref that would put
-// them somewhere else. summary, description, servers and extensions
-// change neither, so they are not read.
+// them somewhere else. summary, description, servers and extensions do
+// not change which operations page or what parameters they see, so
+// they are not read.
+//
+// The eight method fields are OpenAPI 3.0 and 3.1's operations, and
+// operations lists them again in order; a method added to one belongs
+// in the other.
 type pathItem struct {
 	Ref        string         `yaml:"$ref"`
 	Parameters []specParam    `yaml:"parameters"`
@@ -85,16 +95,27 @@ type pathItem struct {
 	Trace      *specOperation `yaml:"trace"`
 }
 
-// operations returns the item's operations by method, each with the
-// parameters it inherits from the path item. An operation's own
-// declaration of a name and location overrides the path item's, as
-// OpenAPI specifies.
-func (p pathItem) operations() map[string]specOperation {
-	out := map[string]specOperation{}
-	for method, op := range map[string]*specOperation{
-		"get": p.Get, "put": p.Put, "post": p.Post, "delete": p.Delete,
-		"options": p.Options, "head": p.Head, "patch": p.Patch, "trace": p.Trace,
+// methodOperation is one operation of a path item and its method.
+type methodOperation struct {
+	method string
+	op     specOperation
+}
+
+// operations returns the item's operations in a fixed method order -
+// so the first refusal a spec gets is the same on every run - each with
+// the parameters it inherits from the path item. An operation's own
+// declaration of a name and location replaces the path item's, as
+// OpenAPI specifies, so each name and location appears once.
+func (p pathItem) operations() []methodOperation {
+	var out []methodOperation
+	for _, m := range []struct {
+		method string
+		op     *specOperation
+	}{
+		{"get", p.Get}, {"put", p.Put}, {"post", p.Post}, {"delete", p.Delete},
+		{"options", p.Options}, {"head", p.Head}, {"patch", p.Patch}, {"trace", p.Trace},
 	} {
+		op := m.op
 		if op == nil {
 			continue
 		}
@@ -107,7 +128,7 @@ func (p pathItem) operations() map[string]specOperation {
 				merged.Parameters = append(merged.Parameters, inherited)
 			}
 		}
-		out[method] = merged
+		out = append(out, methodOperation{m.method, merged})
 	}
 	return out
 }
@@ -141,15 +162,21 @@ func pagedOperations(specPath string) ([]apiclient.PagedOp, error) {
 	}
 
 	var out []apiclient.PagedOp
-	for path, item := range doc.Paths {
+	// Sorted, so a spec with several problems is told the same one first
+	// on every run.
+	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
+		item := doc.Paths[path]
 		// Its operations are elsewhere, so whether any pages cannot be
 		// told from here. Skipping it would be the silent miss the
-		// marker exists to prevent.
+		// marker exists to prevent. Refused even in a spec that marks
+		// nothing: that is no worse than the decode error it replaces,
+		// and following refs can come when a spec needs it.
 		if item.Ref != "" {
-			return nil, fmt.Errorf("%s: this path item is a $ref to %s, which this tool does not follow - inline the path item so its operations can be read",
+			return nil, fmt.Errorf("%s: this path item is a $ref to %q, which this tool does not follow - inline the path item so its operations can be read",
 				path, item.Ref)
 		}
-		for method, op := range item.operations() {
+		for _, mo := range item.operations() {
+			method, op := mo.method, mo.op
 			where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
 
 			// The key this tool used to read, before anything that
