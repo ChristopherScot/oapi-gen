@@ -1,5 +1,6 @@
-v0.1.3
+v0.1.4
 
+v0.1.4 a path item's parameters reach its operations, its other fields no longer stop generation, and a path item $ref is refused by name
 v0.1.3 a spec that declares securitySchemes generates again, and Go clients validate a request body before sending it
 v0.1.2 generated Go is gofmt-clean, including the paged helpers
 v0.1.1 update verifies what it downloads and runs it before installing it
