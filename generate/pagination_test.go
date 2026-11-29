@@ -3,6 +3,7 @@ package generate
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -547,5 +548,70 @@ func TestAnotherRequiredParameterStillPages(t *testing.T) {
 	}
 	if len(ops) != 1 {
 		t.Fatalf("ops = %+v, want the operation to page", ops)
+	}
+}
+
+// pathLevelAfter moves the fixture's cursor parameter from the operation
+// to its path item, beside the other fields a path item may carry.
+func pathLevelAfter(t *testing.T) string {
+	t.Helper()
+	return variant(t, oneArray,
+		"  /things:\n    get:\n      operationId: listThings\n      parameters:\n        - {name: after, in: query, schema: {type: string}}\n",
+		"  /things:\n    summary: Things\n    description: All of them.\n    servers: [{url: 'https://things.example'}]\n    parameters:\n      - {name: after, in: query, schema: {type: string}}\n    get:\n      operationId: listThings\n      x-oapi-gen-pagination: {}\n")
+}
+
+// OpenAPI gives every operation the parameters its path item declares,
+// so a cursor declared there is the operation's cursor.
+func TestACursorDeclaredOnThePathItemIsInherited(t *testing.T) {
+	ops, err := pagedOperations(spec(t, pathLevelAfter(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 1 || ops[0].CursorParam != "after" {
+		t.Errorf("paged operations %+v; want listThings paging on the inherited after", ops)
+	}
+}
+
+// An operation's own declaration of a name and location replaces the
+// path item's: the merged list holds it once, and it is the operation's.
+// Checked on the list itself, because cursor() takes the first match
+// and the operation's come first - an end-to-end check would pass with
+// the replacement missing.
+func TestAnOperationsOwnParameterReplacesThePathItems(t *testing.T) {
+	item := pathItem{
+		Parameters: []specParam{{Name: "after", In: "query"}, {Name: "team", In: "query"}},
+		Get:        &specOperation{Parameters: []specParam{{Name: "after", In: "query", Required: true}}},
+	}
+	ops := item.operations()
+	if len(ops) != 1 {
+		t.Fatalf("operations() = %d operations, want 1", len(ops))
+	}
+	got := ops[0].op.Parameters
+	want := []specParam{{Name: "after", In: "query", Required: true}, {Name: "team", In: "query"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("operations()[0] parameters = %+v, want %+v", got, want)
+	}
+}
+
+// Through the reader: the operation's required after is the cursor it
+// sees, so the operation is refused - reading the path item's optional
+// one would page a client that cannot compile.
+func TestAnOperationsOwnParameterOverridesThePathItems(t *testing.T) {
+	_, err := pagedOperations(spec(t, variant(t, pathLevelAfter(t),
+		"      x-oapi-gen-pagination: {}\n",
+		"      x-oapi-gen-pagination: {}\n      parameters:\n        - {name: after, in: query, required: true, schema: {type: string}}\n")))
+	if err == nil || !strings.Contains(err.Error(), "optional") {
+		t.Errorf("the path item's optional after won over the operation's required one: %v", err)
+	}
+}
+
+// A path item that is a $ref keeps its operations elsewhere. Passing
+// over it would miss any that page, silently.
+func TestAPathItemRefIsRefused(t *testing.T) {
+	_, err := pagedOperations(spec(t, variant(t, oneArray,
+		"  /things:\n    get:\n",
+		"  /elsewhere:\n    $ref: '#/components/pathItems/Things'\n  /things:\n    get:\n")))
+	if err == nil || !strings.Contains(err.Error(), "/elsewhere") || !strings.Contains(err.Error(), "$ref") {
+		t.Errorf("a path item $ref was not refused by name: %v", err)
 	}
 }

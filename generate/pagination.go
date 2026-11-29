@@ -2,7 +2,9 @@ package generate
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,6 +41,10 @@ const extensionKey = "x-oapi-gen-pagination"
 // the old name work forever.
 const retiredExtensionKey = "x-oapi-clientgen-pagination"
 
+// specParam is a parameter as declared inline. One given as a $ref has
+// no name or location here, so a cursor declared through one reads as
+// undeclared - refused loudly rather than missed, and left until a spec
+// needs it.
 type specParam struct {
 	Name     string `yaml:"name"`
 	In       string `yaml:"in"`
@@ -67,6 +73,66 @@ type specOperation struct {
 	Pagination  *specPagination `yaml:"x-oapi-gen-pagination"`
 }
 
+// pathItem is an OpenAPI path item, read for what bears on paging: its
+// operations, the parameters they inherit, and a $ref that would put
+// them somewhere else. summary, description, servers and extensions do
+// not change which operations page or what parameters they see, so
+// they are not read.
+//
+// The eight method fields are OpenAPI 3.0 and 3.1's operations, and
+// operations lists them again in order; a method added to one belongs
+// in the other.
+type pathItem struct {
+	Ref        string         `yaml:"$ref"`
+	Parameters []specParam    `yaml:"parameters"`
+	Get        *specOperation `yaml:"get"`
+	Put        *specOperation `yaml:"put"`
+	Post       *specOperation `yaml:"post"`
+	Delete     *specOperation `yaml:"delete"`
+	Options    *specOperation `yaml:"options"`
+	Head       *specOperation `yaml:"head"`
+	Patch      *specOperation `yaml:"patch"`
+	Trace      *specOperation `yaml:"trace"`
+}
+
+// methodOperation is one operation of a path item and its method.
+type methodOperation struct {
+	method string
+	op     specOperation
+}
+
+// operations returns the item's operations in a fixed method order -
+// so the first refusal a spec gets is the same on every run - each with
+// the parameters it inherits from the path item. An operation's own
+// declaration of a name and location replaces the path item's, as
+// OpenAPI specifies, so each name and location appears once.
+func (p pathItem) operations() []methodOperation {
+	var out []methodOperation
+	for _, m := range []struct {
+		method string
+		op     *specOperation
+	}{
+		{"get", p.Get}, {"put", p.Put}, {"post", p.Post}, {"delete", p.Delete},
+		{"options", p.Options}, {"head", p.Head}, {"patch", p.Patch}, {"trace", p.Trace},
+	} {
+		op := m.op
+		if op == nil {
+			continue
+		}
+		merged := *op
+		merged.Parameters = slices.Clone(op.Parameters)
+		for _, inherited := range p.Parameters {
+			if !slices.ContainsFunc(op.Parameters, func(own specParam) bool {
+				return own.Name == inherited.Name && own.In == inherited.In
+			}) {
+				merged.Parameters = append(merged.Parameters, inherited)
+			}
+		}
+		out = append(out, methodOperation{m.method, merged})
+	}
+	return out
+}
+
 // pagedOperations reads the operations a spec says page.
 //
 // OpenAPI cannot say "this operation is paged" and the field names
@@ -85,7 +151,7 @@ func pagedOperations(specPath string) ([]apiclient.PagedOp, error) {
 	// describe a schema, which is recursive, and a map cannot be read
 	// as tersely as the operation fields are read below.
 	var doc struct {
-		Paths map[string]map[string]specOperation `yaml:"paths"`
+		Paths map[string]pathItem `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("reading the operations of %s: %w", specPath, err)
@@ -96,8 +162,21 @@ func pagedOperations(specPath string) ([]apiclient.PagedOp, error) {
 	}
 
 	var out []apiclient.PagedOp
-	for path, methods := range doc.Paths {
-		for method, op := range methods {
+	// Sorted, so a spec with several problems is told the same one first
+	// on every run.
+	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
+		item := doc.Paths[path]
+		// Its operations are elsewhere, so whether any pages cannot be
+		// told from here. Skipping it would be the silent miss the
+		// marker exists to prevent. Refused even in a spec that marks
+		// nothing: that is no worse than the decode error it replaces,
+		// and following refs can come when a spec needs it.
+		if item.Ref != "" {
+			return nil, fmt.Errorf("%s: this path item is a $ref to %q, which this tool does not follow - inline the path item so its operations can be read",
+				path, item.Ref)
+		}
+		for _, mo := range item.operations() {
+			method, op := mo.method, mo.op
 			where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
 
 			// The key this tool used to read, before anything that

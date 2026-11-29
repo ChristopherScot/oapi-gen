@@ -1,0 +1,23 @@
+openapi: 3.0.3
+info:
+  title: pathitemprobe
+  version: 0.0.1
+paths:
+  /things/{id}:
+    summary: One thing
+    description: Every field a path item may hold besides its operations.
+    servers:
+      - url: https://things.example
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getThing
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
