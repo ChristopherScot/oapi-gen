@@ -470,8 +470,10 @@ func specHasSecurity(specPath string) (bool, error) {
 	}
 	var doc struct {
 		Components struct {
-			SecuritySchemes map[string]json.RawMessage `json:"securitySchemes" yaml:"securitySchemes"`
-		} `json:"components" yaml:"components"`
+			// Only counted, so each scheme stays an undecoded node. yaml.v3
+			// cannot decode a mapping into json.RawMessage, which is bytes.
+			SecuritySchemes map[string]yaml.Node `yaml:"securitySchemes"`
+		} `yaml:"components"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return false, fmt.Errorf("reading securitySchemes from %s: %w", specPath, err)
