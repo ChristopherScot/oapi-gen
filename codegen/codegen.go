@@ -17,7 +17,7 @@ import (
 // Generator versions are pinned exactly. With @latest a build breaks
 // on the day an upstream publishes, in a file nobody touched.
 const (
-	OgenVersion   = "v1.24.0"
+	OgenVersion   = "v1.27.0"
 	HeyAPIVersion = "0.99.0"
 	OgenModule    = "github.com/ogen-go/ogen/cmd/ogen"
 

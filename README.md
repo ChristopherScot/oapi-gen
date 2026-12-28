@@ -184,6 +184,18 @@ Beside the generated operations:
 Both languages implement the same rules, and the generator's own tests
 render a client and run its suite to keep them honest.
 
+### The ogen version in your go.mod
+
+Generated Go code imports ogen, so `go.mod` needs the version that this
+oapi-gen release runs: `OgenVersion` in
+[codegen.go](codegen/codegen.go). Code from a newer generator can fail
+to compile against an older ogen. oapi-gen does not edit `go.mod`, so
+run this when you regenerate:
+
+```sh
+go get github.com/ogen-go/ogen@<version>
+```
+
 ### Request validation
 
 Go clients validate request bodies against the spec before calling the
