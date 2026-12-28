@@ -184,6 +184,34 @@ Beside the generated operations:
 Both languages implement the same rules, and the generator's own tests
 render a client and run its suite to keep them honest.
 
+### Upgrading generated Go code
+
+Generated Go code imports ogen, and code from a newer generator can fail
+to compile against an older ogen. oapi-gen does not edit `go.mod`, so
+move both together:
+
+```sh
+go get github.com/ogen-go/ogen@<version>
+```
+
+The version is `OgenVersion` in `codegen/codegen.go`, at the tag of the
+oapi-gen release you run.
+
+From v0.1.5, which moves ogen from v1.24.0 to v1.27.0:
+
+- If the spec has a shared `default` error response, your `NewError`
+  also receives requests that ogen could not decode. Take the status
+  from `ogenerrors.ErrorCode(err)`; a fixed 500 hides a 400.
+- If `go.mod` says Go 1.27 or later, `format: uuid` is the standard
+  library's `uuid.UUID`.
+- If one response has more than one content type, the operation gets an
+  `Accept` parameter.
+- Delete `api_validators_unique_gen.go` if you have it. ogen writes
+  `oas_equal_gen.go` instead, and the two do not compile together.
+
+ogen's [release notes](https://github.com/ogen-go/ogen/releases) have the
+rest.
+
 ### Request validation
 
 Go clients validate request bodies against the spec before calling the
